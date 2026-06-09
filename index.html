@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CO2 Claude — Track your AI footprint</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+      max-width: 680px;
+      margin: 0 auto;
+    }
+    h1 { font-size: 2rem; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--muted); font-size: 1.1rem; margin-bottom: 2rem; }
+    .install-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin: 1.5rem 0;
+      position: relative;
+    }
+    .install-box code {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+      font-size: 0.9rem;
+      word-break: break-all;
+      color: var(--green);
+    }
+    .copy-btn {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      background: var(--border);
+      border: none;
+      color: var(--text);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .copy-btn:hover { background: var(--accent); color: var(--bg); }
+    .preview {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      margin: 1.5rem 0;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.95rem;
+      color: var(--muted);
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    .preview .live { color: var(--green); }
+    h2 { font-size: 1.2rem; margin-top: 2rem; margin-bottom: 0.75rem; color: var(--accent); }
+    ul { padding-left: 1.5rem; margin-bottom: 1rem; }
+    li { margin-bottom: 0.4rem; }
+    .emoji { font-size: 1.1rem; }
+    .footer {
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .req { color: var(--orange); font-size: 0.9rem; }
+    .badge {
+      display: inline-block;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 0.2rem 0.8rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="badge">TechConference 2026</div>
+  <h1>💨 Track your AI footprint</h1>
+  <p class="subtitle">CO2, water, energy — live in your Claude Code status bar</p>
+
+  <h2>Install</h2>
+  <p>One command. Takes 5 seconds.</p>
+  <div class="install-box">
+    <code id="cmd">curl -fsSL https://fmondora.github.io/co2-claude/install.sh | bash</code>
+    <button class="copy-btn" onclick="copy()">Copy</button>
+  </div>
+  <p class="req">Requires: <strong>Claude Code CLI</strong>, <strong>jq</strong>, macOS/Linux</p>
+
+  <h2>What you'll see</h2>
+  <div class="preview">
+    <span class="live">📁 myproject (main) 💨12gEq 💧40mL ⚡0.10Wh (🪫45gEq)</span>
+  </div>
+
+  <h2>How it works</h2>
+  <ul>
+    <li><span class="emoji">💨</span> <strong>CO2</strong> — estimated grams CO2 equivalent per session</li>
+    <li><span class="emoji">💧</span> <strong>Water</strong> — datacenter cooling water in mL</li>
+    <li><span class="emoji">⚡</span> <strong>Energy</strong> — GPU + infrastructure energy in Wh</li>
+    <li><span class="emoji">🪫</span> <strong>Daily total</strong> — cumulative CO2 across all sessions</li>
+  </ul>
+  <p>A <strong>PostToolUse hook</strong> logs token estimates after each tool call.
+     A <strong>statusLine script</strong> reads real token counts from the Claude Code session
+     and combines them with daily logs for the full picture.</p>
+
+  <h2>Sources</h2>
+  <ul>
+    <li>Luccioni et al. 2023 — <a href="https://arxiv.org/abs/2311.16863">"Power Hungry Processing"</a></li>
+    <li>Li et al. 2023 — <a href="https://arxiv.org/abs/2304.03271">"Making AI Less Thirsty"</a></li>
+    <li>Patterson et al. 2022 — <a href="https://arxiv.org/abs/2104.10350">"Carbon Emissions and Large Neural Network Training"</a></li>
+  </ul>
+
+  <h2>Uninstall</h2>
+  <div class="install-box">
+    <code>curl -fsSL https://fmondora.github.io/co2-claude/install.sh | bash -s -- --uninstall</code>
+  </div>
+
+  <div class="footer">
+    Built for <strong>TechConference 2026</strong> — Francesco Mondora &amp; Anna Forlati
+    <br>
+    <a href="https://github.com/fmondora/co2-claude">Source on GitHub</a>
+  </div>
+
+  <script>
+    function copy() {
+      navigator.clipboard.writeText(document.getElementById('cmd').textContent);
+      const btn = document.querySelector('.copy-btn');
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy', 2000);
+    }
+  </script>
+</body>
+</html>
