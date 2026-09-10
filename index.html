@@ -3,194 +3,127 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CO2 Claude — Track your AI footprint</title>
+  <title>CO2 — the footprint of this session, in the bar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #58a6ff;
-      --green: #3fb950;
-      --orange: #d29922;
+      --bg: #0b0f0c;
+      --surface: #141a16;
+      --border: #2a332c;
+      --text: #e8f0ea;
+      --muted: #8a9a8e;
+      --accent: #7dff9a;
+      --red: #f85149;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      padding: 2rem 1rem;
-      max-width: 680px;
-      margin: 0 auto;
+      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.55;
+      padding: 2.5rem 1.25rem 4rem; max-width: 720px; margin: 0 auto;
     }
-    h1 { font-size: 2rem; margin-bottom: 0.25rem; }
-    .subtitle { color: var(--muted); font-size: 1.1rem; margin-bottom: 2rem; }
-    .install-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1rem 1.25rem;
-      margin: 1.5rem 0;
-      position: relative;
+    .badge {
+      display: inline-block; border: 1px solid var(--border); border-radius: 999px;
+      padding: 0.15rem 0.75rem; font-size: 0.75rem; letter-spacing: 0.04em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 1.25rem;
     }
-    .install-box code {
-      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
-      font-size: 0.9rem;
-      word-break: break-all;
-      color: var(--green);
+    h1 { font-size: clamp(2rem, 5vw, 2.7rem); letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 0.6rem; }
+    .subtitle { color: var(--muted); font-size: 1.15rem; margin-bottom: 1.4rem; max-width: 40em; }
+    .harness { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 2rem; }
+    .harness span {
+      border: 1px solid var(--border); border-radius: 999px; padding: 0.2rem 0.7rem;
+      font-size: 0.8rem; color: var(--accent);
     }
-    .copy-btn {
-      position: absolute;
-      top: 0.75rem;
-      right: 0.75rem;
-      background: var(--border);
-      border: none;
-      color: var(--text);
-      padding: 0.35rem 0.75rem;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 0.8rem;
-    }
-    .copy-btn:hover { background: var(--accent); color: var(--bg); }
-    .preview {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1rem 1.25rem;
-      margin: 1.5rem 0;
-      font-family: 'SF Mono', 'Fira Code', monospace;
-      font-size: 0.95rem;
-      color: var(--muted);
-      text-align: center;
-      letter-spacing: 0.02em;
-    }
-    .preview .live { color: var(--green); }
-    h2 { font-size: 1.2rem; margin-top: 2rem; margin-bottom: 0.75rem; color: var(--accent); }
-    ul { padding-left: 1.5rem; margin-bottom: 1rem; }
-    li { margin-bottom: 0.4rem; }
-    .emoji { font-size: 1.1rem; }
-    .footer {
-      margin-top: 3rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.85rem;
-      text-align: center;
-    }
+    h2 { font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin: 2.4rem 0 0.8rem; }
+    p + p { margin-top: 0.8rem; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .req { color: var(--orange); font-size: 0.9rem; }
-    .badge {
-      display: inline-block;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 0.2rem 0.8rem;
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-bottom: 1rem;
+    code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.9em; }
+    .install-box {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 1rem 1.2rem; margin: 1rem 0 0.5rem; position: relative;
+    }
+    .install-box code { color: var(--accent); word-break: break-all; }
+    .copy-btn {
+      position: absolute; top: 0.7rem; right: 0.7rem;
+      background: var(--border); border: none; color: var(--text);
+      padding: 0.3rem 0.7rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem;
+    }
+    .copy-btn:hover { background: var(--accent); color: var(--bg); }
+    .req { color: var(--muted); font-size: 0.85rem; }
+    .bar {
+      background: #0e130f; border: 1px solid var(--border); border-radius: 10px;
+      padding: 1.1rem 1.2rem; margin: 1rem 0 0.4rem;
+      font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.92rem;
+      overflow-x: auto; white-space: nowrap;
+    }
+    .bar .dim { color: var(--muted); }
+    .bar .g { color: var(--red); font-weight: 600; }
+    .bar .w { color: #7ec8ff; }
+    .legend { color: var(--muted); font-size: 0.85rem; }
+    ol, ul { padding-left: 1.3rem; }
+    li { margin: 0.35rem 0; }
+    .footer {
+      margin-top: 3rem; padding-top: 1.4rem; border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 0.85rem;
     }
   </style>
 </head>
 <body>
   <div class="badge">TechConference 2026</div>
-  <h1>💨 Track your AI footprint</h1>
-  <p class="subtitle">CO2, water, energy — live in your Claude Code status bar</p>
+  <h1>How much did this session actually cost the planet?</h1>
+  <p class="subtitle">Grams of CO₂, litres of water, watt-hours. Same numbers in Claude Code, Grok Build, and Codex CLI.</p>
+  <div class="harness">
+    <span>Claude Code — live bar</span>
+    <span>Grok Build — live bar</span>
+    <span>Codex CLI — /co2 + tmux</span>
+  </div>
 
   <h2>Install</h2>
-  <p>One command. Takes 5 seconds.</p>
   <div class="install-box">
     <code id="cmd">curl -fsSL https://fmondora.github.io/co2-claude/install.sh | bash</code>
     <button class="copy-btn" onclick="copy()">Copy</button>
   </div>
-  <p class="req">Requires: <strong>Claude Code CLI</strong>, <strong>jq</strong>, macOS/Linux</p>
+  <p class="req">jq · macOS/Linux. Detects which harnesses you have. Existing status lines are wrapped, not replaced. Codex <code>notify</code> is left alone.</p>
 
-  <h2>What you'll see</h2>
-  <div class="preview">
-    <span class="live">📁 myproject (main) 💨193gEq 💧1.7L ⚡502Wh (🪫241gEq $0.42)</span>
+  <h2>What you see</h2>
+  <div class="bar">
+    <span class="dim">co2-claude · main</span>
+    &nbsp;<span class="g">💨193g</span>
+    &nbsp;<span class="w">💧1.7L</span>
+    &nbsp;⚡502Wh
+    &nbsp;<span class="dim">oggi 241g ≈ 1.2 km  $0.42</span>
   </div>
+  <p class="legend">Red/yellow/green on the grams. “oggi” is every session today, across harnesses. Kilometres are a passenger car at 200 g/km. The dollar is list price, not a seat invoice.</p>
+  <p class="legend">Type <code>/co2</code> in any of the three for today / 7 days / all-time / by model.</p>
 
-  <h2>How it works</h2>
+  <h2>Where the tokens come from</h2>
   <ul>
-    <li><span class="emoji">💨</span> <strong>CO2</strong> — grams CO2 equivalent per session</li>
-    <li><span class="emoji">💧</span> <strong>Water</strong> — datacenter cooling water in mL</li>
-    <li><span class="emoji">⚡</span> <strong>Energy</strong> — GPU + infrastructure energy in Wh</li>
-    <li><span class="emoji">🪫</span> <strong>Daily total</strong> — cumulative CO2 across all sessions, plus session cost in USD
-      <br><small>On a seat-based plan (Pro, Max, Team) that dollar figure is not an invoice line — the marginal cost of a request is zero. Read it as what the session <em>would</em> have cost on pay-as-you-go.</small></li>
+    <li><strong>Claude Code</strong> — each API <code>usage</code> object in the transcript, including subagents, deduped by <code>requestId</code>. Not <code>context_window</code> (that’s the last response, and with cache it under-counts ~20×).</li>
+    <li><strong>Grok Build</strong> — <code>context_window.session_usage</code> on the status-line payload. Those fields are billed session totals; they only grow. Grok’s <code>updates.jsonl</code> is a different format and is not parsed.</li>
+    <li><strong>Codex CLI</strong> — last <code>total_token_usage</code> on <code>token_count</code> events in <code>~/.codex/sessions/**/rollout-*.jsonl</code>. Cached input is a cache-read, not a full prefill. Codex has no custom status-line hook, so the bar is a skill / tmux segment; history still backfills.</li>
   </ul>
-
-  <h2>Where the numbers come from</h2>
-  <p><strong>The token counts are not estimated.</strong> Claude Code writes every
-     API response's <code>usage</code> object to the session transcript — input,
-     output, cache-creation and cache-read tokens, per request, exactly as the
-     Claude API reported them. The status line reads them straight from there,
-     deduplicated by <code>requestId</code>, so nothing is guessed and nothing is
-     counted twice.</p>
-  <p><strong>The conversion to impact is estimated</strong>, and the method is
-     open in <code>co2-factors.env</code>. Energy is the single primitive;
-     carbon and water are both derived from it, so they cannot drift apart.
-     Four steps:</p>
+  <p>Energy is the only primitive. Carbon and water are derived from it, so they cannot drift apart. Four steps, all in <code>co2-factors.env</code>:</p>
   <ol>
-    <li><strong>Weight the tokens.</strong> A decoded output token costs far more
-      than a cache read that skips prefill entirely. Weights come from solving
-      Jegham et al.'s three Claude 3.7 Sonnet measurements for a linear
-      input/output model: <strong>16.6:1</strong> output-to-input. Cache reads
-      ×0.08, cache creation ×1.0.</li>
-    <li><strong>Scale by model.</strong> Sonnet = 1.0 (the measured reference),
-      Opus 2.0, Haiku 0.5, Fable 4.0.</li>
-    <li><strong>Convert to energy.</strong> 0.158 Wh per 1000 input-equivalent
-      tokens, PUE-inclusive — which puts 1K Opus output tokens at 5.25 Wh.</li>
-    <li><strong>Derive carbon and water.</strong> Carbon uses the
-      <strong>location-based</strong> method of GHG Protocol Scope 2: the average
-      intensity of the physical grid the datacenter draws from, 385 gCO2e/kWh.
-      The market-based method would apply the supplier's renewable certificates
-      instead and report ~0 gCO2e — true on paper, useless as a signal. Water
-      collapses Jegham's on-site and off-site terms into 3.30 L/kWh, of which
-      95% is the power grid rather than the datacenter's chillers.</li>
+    <li><strong>Weight the tokens.</strong> Decode dwarfs prefill. Fit to Jegham et al.’s three Claude 3.7 Sonnet measurements: <strong>16.6:1</strong> output-to-input. Cache reads ×0.08. List-price 5:1 understates output by ~3× — we don’t use it.</li>
+    <li><strong>Scale by model.</strong> Sonnet = 1.0 (measured). Opus 2.0, Haiku 0.5, Fable 4.0, Grok 4.x 2.0, GPT-5 / Codex 1.5. Grok and GPT have no public energy paper; the multipliers are the honest band, not a measurement.</li>
+    <li><strong>Convert to energy.</strong> 0.158 Wh per 1000 input-equivalent tokens, PUE-inclusive.</li>
+    <li><strong>Derive carbon and water.</strong> GHG Protocol Scope 2 <strong>location-based</strong>: 385 gCO2e/kWh. Market-based with RECs would print ~0. Water: Jegham on-site + off-site collapsed to 3.30 L/kWh.</li>
   </ol>
-  <p>Set your own grid: France is ~50 gCO2e/kWh, the EU average ~230, India ~640.
-     That single constant moves the result more than anything else here.</p>
+  <p>Set your grid. France ~50, EU ~230, India ~640. That constant moves the result more than anything else here.</p>
 
   <h2>Prior art</h2>
-  <p>This is not the first CO2 tracker for Claude Code, and honesty is cheaper
-     than pretending otherwise.
-     <a href="https://github.com/gwittebolle/claude-carbon">claude-carbon</a> is
-     the most complete one — SQLite history that outlives the 30-day transcript
-     purge, PR footprint comments, quota tracking.
-     <a href="https://github.com/CNaught-Inc/claude-code-plugins/blob/main/plugins/carbonlog/README.md">carbonlog</a>,
-     <a href="https://github.com/metztim/claude-carbon">metztim/claude-carbon</a> and a
-     <a href="https://github.com/Byambaa0325/claude-carbon-tracker">VSCode extension</a>
-     cover similar ground. If you want carbon history and reporting, use one of those.</p>
-  <p>Two things here are different. <strong>Water.</strong> Every tool above
-     reports carbon and stops; claude-carbon explicitly excludes cooling water.
-     Yet the paper they all cite is titled <em>"Benchmarking Energy,
-     <u>Water</u>, and Carbon Footprint"</em> — the WUE figures are sitting in
-     it, unused. And <strong>no dependencies</strong>: bash and jq, three files,
-     no database, no Node, no plugin runtime.</p>
-  <p>Against claude-carbon's published factors, on the same session, the two
-     agree to within 0.3% once the grid assumption is held constant. Different
-     code, different authors, same order of magnitude — which is about as much
-     validation as this field currently allows.</p>
-
-  <h2>Sources</h2>
+  <p>This is not the first tracker.</p>
   <ul>
-    <li>Jegham et al. 2025 — <a href="https://arxiv.org/abs/2505.09598">"How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference"</a> — energy and WUE factors</li>
-    <li>Li et al. 2023 — <a href="https://arxiv.org/abs/2304.03271">"Making AI Less Thirsty"</a> — water footprint framing</li>
-    <li>Luccioni et al. 2023 — <a href="https://arxiv.org/abs/2311.16863">"Power Hungry Processing"</a></li>
-    <li><a href="https://ecologits.ai/latest/">EcoLogits</a> — independent cross-check on per-token energy</li>
-    <li><a href="https://ghgprotocol.org/scope-2-guidance">GHG Protocol Scope 2 Guidance</a> — location-based vs market-based</li>
-    <li>US EPA <a href="https://www.epa.gov/egrid">eGRID</a> — grid carbon intensity by region</li>
+    <li><a href="https://github.com/gwittebolle/claude-carbon">claude-carbon</a> — the complete Claude one: SQLite, PNG cards, PR comments.</li>
+    <li><a href="https://www.npmjs.com/package/claude-co2-status-line">claude-co2-status-line</a>, <a href="https://github.com/piyushkhemka/sip">sip</a>, <a href="https://github.com/Magnus-Gille/claude-code-energy-monitor">energy-monitor</a> — Claude bar, various factors.</li>
+    <li><a href="https://github.com/ccusage/ccusage">ccusage</a> / <a href="https://github.com/bhutano/codex-usage-bar">codex-usage-bar</a> — cost and quota, not carbon, across harnesses.</li>
   </ul>
+  <p>What’s different here: <strong>one primitive</strong>, <strong>three harnesses</strong>, <strong>bash + jq</strong>. Against claude-carbon’s published factors, on the same Claude session, the two agree to 0.3% once the grid is held constant.</p>
 
   <h2>Caveats</h2>
-  <p>These are order-of-magnitude estimates. Anthropic publishes no per-inference
-     energy data, so every tool in this space — this one included — infers it
-     from external benchmarks. Jegham et al. is a preprint and has been
-     criticised for reading hardware efficiency off API latency. Training,
-     hardware manufacturing and idle capacity are all out of scope. Treat the
-     trend as meaningful and the absolute value as a factor-of-two guess.</p>
+  <p>Order-of-magnitude. No provider publishes per-inference energy. Jegham et al. is a preprint. Grok and GPT multipliers are analogies, not measurements. Training, manufacturing and idle capacity are out of scope. Treat the trend as meaningful and the absolute value as a factor-of-two guess.</p>
 
   <h2>Uninstall</h2>
   <div class="install-box">
@@ -201,13 +134,14 @@
     Built for <strong>TechConference 2026</strong> — Francesco Mondora &amp; Anna Forlati
     <br>
     <a href="https://github.com/fmondora/co2-claude">Source on GitHub</a>
+    · <a href="https://arxiv.org/abs/2505.09598">Jegham et al. 2025</a>
+    · <a href="https://ghgprotocol.org/scope-2-guidance">GHG Protocol Scope 2</a>
   </div>
-
   <script>
     function copy() {
       navigator.clipboard.writeText(document.getElementById('cmd').textContent);
       const btn = document.querySelector('.copy-btn');
-      btn.textContent = 'Copied!';
+      btn.textContent = 'Copied';
       setTimeout(() => btn.textContent = 'Copy', 2000);
     }
   </script>

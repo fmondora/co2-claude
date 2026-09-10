@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# CO2 Claude — installer/uninstaller
-# Track your AI footprint: CO2, water, energy in Claude Code status bar
+# CO2 — installer/uninstaller
+# Track your AI footprint in Claude Code, Grok Build, and Codex CLI
 #
 # Install:   curl -fsSL https://fmondora.github.io/co2-claude/install.sh | bash
 # Uninstall: curl -fsSL https://fmondora.github.io/co2-claude/install.sh | bash -s -- --uninstall
@@ -10,6 +10,15 @@ BASE_URL="https://fmondora.github.io/co2-claude"
 INSTALL_DIR="$HOME/.claude/co2"
 SETTINGS="$HOME/.claude/settings.json"
 BACKUP="$HOME/.claude/settings.json.co2bak"
+COMMANDS="$HOME/.claude/commands"
+GROK_TOML="$HOME/.grok/config.toml"
+GROK_TOML_BAK="$HOME/.grok/config.toml.co2bak"
+GROK_SKILL="$HOME/.grok/skills/co2/SKILL.md"
+CODEX_SKILL="$HOME/.codex/skills/co2/SKILL.md"
+STATUS_CMD="bash ~/.claude/co2/co2-statusline.sh"
+WRAP_CMD="bash ~/.claude/co2/co2-wrap.sh"
+HOOK_CMD="bash ~/.claude/co2/co2-hook.sh"
+GROK_CMD="~/.claude/co2/co2-statusline.sh"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -18,119 +27,263 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
+restore_key() {
+  local src="$1" dest="$2" key="$3"
+  [[ -f "$src" ]] || return 0
+  local val
+  val=$(grep -E "^${key}=" "$src" | tail -1 || true)
+  [[ -n "$val" ]] || return 0
+  if grep -qE "^${key}=" "$dest"; then
+    local tmp
+    tmp=$(mktemp)
+    awk -v k="$key" -v v="$val" '
+      BEGIN { done=0 }
+      $0 ~ "^" k "=" { print v; done=1; next }
+      { print }
+      END { if (!done) print v }
+    ' "$dest" > "$tmp" && mv "$tmp" "$dest"
+  fi
+}
+
+write_skill() {
+  local dest="$1"
+  mkdir -p "$(dirname "$dest")"
+  cat > "$dest" <<'EOF'
+---
+name: co2
+description: Show CO2, water and energy for Claude Code, Grok Build, and Codex CLI sessions.
+---
+Run `bash ~/.claude/co2/co2-report.sh` and show the output as-is.
+These are order-of-magnitude estimates. If empty, offer `bash ~/.claude/co2/co2-report.sh --backfill`.
+EOF
+}
+
+grok_upsert_statusline() {
+  python3 - "$GROK_TOML" "$GROK_CMD" "$INSTALL_DIR" <<'PY'
+import pathlib, re, sys
+path, command, inst = map(pathlib.Path, sys.argv[1:4])
+text = path.read_text() if path.exists() else ""
+m = re.search(r'(?ms)^\[ui\.status_line\](.*?)(?=^\[|\Z)', text)
+existing_cmd = None
+existing_type = None
+if m:
+    body = m.group(1)
+    cm = re.search(r'(?m)^command\s*=\s*"(.*)"', body)
+    tm = re.search(r'(?m)^type\s*=\s*"(.*)"', body)
+    if cm: existing_cmd = cm.group(1)
+    if tm: existing_type = tm.group(1)
+ours = {command.as_posix(), str(command), "~/.claude/co2/co2-statusline.sh",
+        "bash ~/.claude/co2/co2-statusline.sh", "bash ~/.claude/co2/co2-wrap-grok.sh"}
+text = re.sub(r'(?ms)^\[ui\.status_line\][^\[]*', '', text).rstrip() + "\n"
+if existing_type == "command" and existing_cmd and existing_cmd not in ours:
+    (inst / "wrapped-grok-cmd").write_text(existing_cmd + "\n")
+    wrap = inst / "co2-wrap-grok.sh"
+    wrap.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INPUT=$(cat)
+ORIG=$(cat "$DIR/wrapped-grok-cmd")
+echo "$INPUT" | bash -c "$ORIG" || true
+echo "$INPUT" | bash "$DIR/co2-statusline.sh"
+""")
+    wrap.chmod(0o755)
+    cmd = "~/.claude/co2/co2-wrap-grok.sh"
+    print("wrap")
+else:
+    cmd = "~/.claude/co2/co2-statusline.sh"
+    print("set")
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(text + "\n[ui.status_line]\ntype = \"command\"\ncommand = \"" + cmd + "\"\n")
+PY
+}
+
+grok_remove_statusline() {
+  python3 - "$GROK_TOML" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+if not path.exists():
+    raise SystemExit(0)
+text = path.read_text()
+m = re.search(r'(?ms)^\[ui\.status_line\](.*?)(?=^\[|\Z)', text)
+if not m:
+    raise SystemExit(0)
+body = m.group(1)
+if "co2-statusline" not in body and "co2-wrap-grok" not in body:
+    raise SystemExit(0)
+path.write_text(re.sub(r'(?ms)^\[ui\.status_line\][^\[]*', '', text))
+print("removed")
+PY
+}
+
 # ─── Uninstall ──────────────────────────────────────────────
 if [[ "${1:-}" == "--uninstall" ]]; then
-  echo -e "${YELLOW}Uninstalling CO2 Claude...${NC}"
+  echo -e "${YELLOW}Uninstalling CO2...${NC}"
 
   if [[ -f "$BACKUP" ]]; then
     cp "$BACKUP" "$SETTINGS"
     rm "$BACKUP"
-    echo -e "  ${GREEN}✓${NC} settings.json restored from backup"
+    echo -e "  ${GREEN}✓${NC} Claude settings.json restored"
   elif [[ -f "$SETTINGS" ]] && command -v jq &>/dev/null; then
-    # Remove our entries from settings.json via jq.
-    # The PostToolUse hook shipped before v2 and is no longer installed, but a
-    # settings.json written by an old installer may still reference it.
     TMP=$(mktemp)
-    jq '
-      (.hooks.PostToolUse // []) |= [.[] | select(.command != "bash ~/.claude/co2/co2-hook.sh")] |
+    jq --arg status "$STATUS_CMD" --arg wrap "$WRAP_CMD" --arg hook "$HOOK_CMD" '
+      (.hooks.PostToolUse // []) |= [.[] | select(.command != $hook)] |
       if .hooks.PostToolUse == [] then del(.hooks.PostToolUse) else . end |
-      if .statusLine.command == "bash ~/.claude/co2/co2-statusline.sh" then del(.statusLine) else . end |
+      if .statusLine.command == $status or .statusLine.command == $wrap then del(.statusLine) else . end |
       if .hooks == {} then del(.hooks) else . end
     ' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
-    echo -e "  ${GREEN}✓${NC} settings.json cleaned"
-  else
-    echo -e "  ${YELLOW}!${NC} No backup found — manually remove co2 entries from $SETTINGS"
+    echo -e "  ${GREEN}✓${NC} Claude settings.json cleaned"
   fi
+
+  if [[ -f "$GROK_TOML_BAK" ]]; then
+    cp "$GROK_TOML_BAK" "$GROK_TOML"
+    rm "$GROK_TOML_BAK"
+    echo -e "  ${GREEN}✓${NC} Grok config.toml restored"
+  else
+    grok_remove_statusline 2>/dev/null || true
+  fi
+
+  rm -f "$COMMANDS/co2.md" "$GROK_SKILL" "$CODEX_SKILL"
+  rmdir "$HOME/.grok/skills/co2" 2>/dev/null || true
+  rmdir "$HOME/.codex/skills/co2" 2>/dev/null || true
 
   if [[ -d "$INSTALL_DIR" ]]; then
     rm -rf "$INSTALL_DIR"
     echo -e "  ${GREEN}✓${NC} Removed $INSTALL_DIR"
   fi
-
-  echo -e "${GREEN}Done.${NC} CO2 tracking removed."
+  echo -e "${GREEN}Done.${NC}"
   exit 0
 fi
 
 # ─── Install ────────────────────────────────────────────────
 echo -e "${BOLD}${CYAN}"
-echo '  💨 CO2 Claude'
-echo '  Track your AI footprint'
+echo '  💨 CO2'
+echo '  Claude Code · Grok Build · Codex CLI'
 echo -e "${NC}"
 
-# Check jq
 if ! command -v jq &>/dev/null; then
   echo -e "${RED}Error:${NC} jq is required but not installed."
-  echo ""
-  echo "  macOS:   brew install jq"
-  echo "  Ubuntu:  sudo apt install jq"
-  echo "  Other:   https://jqlang.github.io/jq/download/"
-  echo ""
-  echo "After installing jq, re-run this script."
+  echo "  macOS: brew install jq    Ubuntu: sudo apt install jq"
   exit 1
 fi
 
-# Create directories
-mkdir -p "$INSTALL_DIR/sessions"
+mkdir -p "$INSTALL_DIR/sessions" "$COMMANDS"
 
-# Download scripts
-echo -e "  ${CYAN}↓${NC} Downloading scripts..."
-curl -fsSL "$BASE_URL/co2-statusline.sh" -o "$INSTALL_DIR/co2-statusline.sh"
-curl -fsSL "$BASE_URL/co2-usage.sh"      -o "$INSTALL_DIR/co2-usage.sh"
-curl -fsSL "$BASE_URL/co2-factors.env"   -o "$INSTALL_DIR/co2-factors.env"
-chmod +x "$INSTALL_DIR/co2-statusline.sh" "$INSTALL_DIR/co2-usage.sh"
+OLD_FACTORS=""
+[[ -f "$INSTALL_DIR/co2-factors.env" ]] && OLD_FACTORS=$(mktemp) && cp "$INSTALL_DIR/co2-factors.env" "$OLD_FACTORS"
 
-# Retire the pre-v2 estimation hook and its logs, if present.
-rm -f "$INSTALL_DIR/co2-hook.sh"
-rm -rf "$INSTALL_DIR/logs"
-echo -e "  ${GREEN}✓${NC} Scripts installed in $INSTALL_DIR"
-
-# Backup settings.json
-if [[ -f "$SETTINGS" ]]; then
-  cp "$SETTINGS" "$BACKUP"
-  echo -e "  ${GREEN}✓${NC} settings.json backed up"
+FILES=(co2-statusline.sh co2-usage.sh co2-factors.env co2-lib.sh co2-report.sh)
+SRC=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  [[ -f "$HERE/co2-usage.sh" ]] && SRC="$HERE"
+fi
+if [[ -n "$SRC" ]]; then
+  echo -e "  ${CYAN}↓${NC} Installing from $SRC"
+  for f in "${FILES[@]}"; do cp "$SRC/$f" "$INSTALL_DIR/$f"; done
+  [[ -f "$SRC/skills/co2/SKILL.md" ]] && mkdir -p "$SRC/skills/co2"
 else
-  # Create minimal settings.json
-  mkdir -p "$(dirname "$SETTINGS")"
-  echo '{}' > "$SETTINGS"
+  echo -e "  ${CYAN}↓${NC} Downloading scripts..."
+  for f in "${FILES[@]}"; do curl -fsSL "$BASE_URL/$f" -o "$INSTALL_DIR/$f"; done
+fi
+chmod +x "$INSTALL_DIR"/co2-*.sh
+
+if [[ -n "$OLD_FACTORS" ]]; then
+  restore_key "$OLD_FACTORS" "$INSTALL_DIR/co2-factors.env" GRID_GCO2_PER_KWH
+  restore_key "$OLD_FACTORS" "$INSTALL_DIR/co2-factors.env" WUE_L_PER_KWH
+  restore_key "$OLD_FACTORS" "$INSTALL_DIR/co2-factors.env" CAR_GCO2_PER_KM
+  rm -f "$OLD_FACTORS"
+  echo -e "  ${GREEN}✓${NC} Kept your grid / WUE / car-km overrides"
 fi
 
-# Merge into settings.json (idempotent)
-TMP=$(mktemp)
-HOOK_CMD="bash ~/.claude/co2/co2-hook.sh"
-STATUS_CMD="bash ~/.claude/co2/co2-statusline.sh"
+rm -f "$INSTALL_DIR/co2-hook.sh"
+rm -rf "$INSTALL_DIR/logs"
+echo -e "  ${GREEN}✓${NC} Scripts in $INSTALL_DIR"
 
-jq --arg hook "$HOOK_CMD" --arg status "$STATUS_CMD" '
-  # Drop the pre-v2 estimation hook if an older install left it behind.
-  # Accounting now reads real token usage from the session transcript, so no
-  # hook is needed.
-  (if (.hooks.PostToolUse | type) == "array"
-   then .hooks.PostToolUse |= [.[] | select(.command != $hook)]
-   else . end) |
-  (if (.hooks.PostToolUse | length) == 0 then del(.hooks.PostToolUse) else . end) |
-  (if (.hooks | type) == "object" and (.hooks | length) == 0 then del(.hooks) else . end) |
+write_skill "$COMMANDS/co2.md"
+echo -e "  ${GREEN}✓${NC} /co2 (Claude Code)"
 
-  .statusLine = {"type": "command", "command": $status}
-' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
+# ── Claude Code ─────────────────────────────────────────────
+if command -v claude >/dev/null 2>&1 || [[ -d "$HOME/.claude" ]]; then
+  if [[ -f "$SETTINGS" ]]; then
+    if [[ ! -f "$BACKUP" ]]; then
+      cp "$SETTINGS" "$BACKUP"
+    fi
+  else
+    mkdir -p "$(dirname "$SETTINGS")"
+    echo '{}' > "$SETTINGS"
+  fi
+  EXISTING=$(jq -r '.statusLine.command // empty' "$SETTINGS")
+  TMP=$(mktemp)
+  if [[ -z "$EXISTING" || "$EXISTING" == "$STATUS_CMD" ]]; then
+    jq --arg status "$STATUS_CMD" --arg hook "$HOOK_CMD" '
+      (if (.hooks.PostToolUse | type) == "array"
+       then .hooks.PostToolUse |= [.[] | select(.command != $hook)]
+       else . end) |
+      (if (.hooks.PostToolUse | length) == 0 then del(.hooks.PostToolUse) else . end) |
+      (if (.hooks | type) == "object" and (.hooks | length) == 0 then del(.hooks) else . end) |
+      .statusLine = {"type": "command", "command": $status}
+    ' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
+    echo -e "  ${GREEN}✓${NC} Claude Code status line"
+  elif [[ "$EXISTING" == "$WRAP_CMD" ]]; then
+    echo -e "  ${GREEN}✓${NC} Claude Code status line (already wrapping)"
+  else
+    printf '%s\n' "$EXISTING" > "$INSTALL_DIR/wrapped-cmd"
+    cat > "$INSTALL_DIR/co2-wrap.sh" <<'WRAP'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INPUT=$(cat)
+ORIG=$(cat "$DIR/wrapped-cmd")
+echo "$INPUT" | bash -c "$ORIG" || true
+echo "$INPUT" | bash "$DIR/co2-statusline.sh"
+WRAP
+    chmod +x "$INSTALL_DIR/co2-wrap.sh"
+    jq --arg wrap "$WRAP_CMD" --arg hook "$HOOK_CMD" '
+      (if (.hooks.PostToolUse | type) == "array"
+       then .hooks.PostToolUse |= [.[] | select(.command != $hook)]
+       else . end) |
+      (if (.hooks.PostToolUse | length) == 0 then del(.hooks.PostToolUse) else . end) |
+      (if (.hooks | type) == "object" and (.hooks | length) == 0 then del(.hooks) else . end) |
+      .statusLine = {"type": "command", "command": $wrap}
+    ' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
+    echo -e "  ${GREEN}✓${NC} Claude Code status line (wrapped yours)"
+  fi
+fi
 
-echo -e "  ${GREEN}✓${NC} settings.json updated"
+# ── Grok Build ──────────────────────────────────────────────
+if command -v grok >/dev/null 2>&1 || [[ -d "$HOME/.grok" ]]; then
+  if [[ -f "$GROK_TOML" && ! -f "$GROK_TOML_BAK" ]]; then
+    cp "$GROK_TOML" "$GROK_TOML_BAK"
+  fi
+  grok_kind=$(grok_upsert_statusline)
+  write_skill "$GROK_SKILL"
+  echo -e "  ${GREEN}✓${NC} Grok Build status line (${grok_kind}) + skill"
+  echo -e "    ${YELLOW}restart grok${NC} so it picks up config.toml"
+fi
 
-# ─── Done ───────────────────────────────────────────────────
+# ── Codex CLI ───────────────────────────────────────────────
+if command -v codex >/dev/null 2>&1 || [[ -d "$HOME/.codex" ]]; then
+  write_skill "$CODEX_SKILL"
+  echo -e "  ${GREEN}✓${NC} Codex skill /co2"
+  echo -e "    Codex has no custom statusline hook. Use ${CYAN}/co2${NC} or"
+  echo -e "    ${CYAN}bash ~/.claude/co2/co2-statusline.sh --codex --segment${NC} in tmux."
+  echo -e "    Your existing ${CYAN}notify${NC} hook is left alone."
+fi
+
 echo ""
 echo -e "${GREEN}${BOLD}  ✅ Installed!${NC}"
 echo ""
-echo -e "  Open Claude Code and you'll see in your status bar:"
-echo -e "  ${CYAN}📁 myproject (main) 💨193gEq 💧1.7L ⚡502Wh (🪫241gEq \$0.42)${NC}"
+echo -e "  ${CYAN}co2-claude · main  💨193g  💧1.7L  ⚡502Wh  oggi 241g ≈ 1.2 km  \$0.42${NC}"
 echo ""
-echo -e "  ${BOLD}What it tracks:${NC}"
-echo -e "    💨 CO2 equivalent (grams)"
-echo -e "    💧 Cooling water (mL)"
-echo -e "    ⚡ Energy use (Wh)"
-echo -e "    🪫 Daily cumulative CO2, and session cost in USD"
+echo -e "  Claude + Grok: live in the status bar. Codex: /co2 or --codex."
+echo -e "  Report: ${CYAN}/co2${NC}  ·  ${CYAN}bash ~/.claude/co2/co2-report.sh${NC}"
+echo -e "  Grid:   ${CYAN}~/.claude/co2/co2-factors.env${NC}"
 echo ""
-echo -e "  Counted from the token usage the Claude API itself reports for each"
-echo -e "  request, read out of the session transcript. No estimation."
-echo ""
-echo -e "  Tune the factors for your grid: ${CYAN}~/.claude/co2/co2-factors.env${NC}"
-echo -e "  State: ${CYAN}~/.claude/co2/sessions/${NC}"
-echo -e "  Uninstall: ${CYAN}curl -fsSL $BASE_URL/install.sh | bash -s -- --uninstall${NC}"
+
+if [[ -d "$HOME/.claude/projects" || -d "${CODEX_HOME:-$HOME/.codex}/sessions" ]]; then
+  echo -e "  ${CYAN}↺${NC} Backfilling Claude + Codex history in the background..."
+  nohup bash "$INSTALL_DIR/co2-report.sh" --backfill \
+    >"$INSTALL_DIR/backfill.log" 2>&1 &
+  echo -e "    log: ${CYAN}~/.claude/co2/backfill.log${NC}"
+fi
 echo ""
