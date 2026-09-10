@@ -27,7 +27,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     rm "$BACKUP"
     echo -e "  ${GREEN}✓${NC} settings.json restored from backup"
   elif [[ -f "$SETTINGS" ]] && command -v jq &>/dev/null; then
-    # Remove our entries from settings.json via jq
+    # Remove our entries from settings.json via jq.
+    # The PostToolUse hook shipped before v2 and is no longer installed, but a
+    # settings.json written by an old installer may still reference it.
     TMP=$(mktemp)
     jq '
       (.hooks.PostToolUse // []) |= [.[] | select(.command != "bash ~/.claude/co2/co2-hook.sh")] |
@@ -68,14 +70,18 @@ if ! command -v jq &>/dev/null; then
 fi
 
 # Create directories
-mkdir -p "$INSTALL_DIR/logs"
+mkdir -p "$INSTALL_DIR/sessions"
 
 # Download scripts
 echo -e "  ${CYAN}↓${NC} Downloading scripts..."
-curl -fsSL "$BASE_URL/co2-hook.sh"       -o "$INSTALL_DIR/co2-hook.sh"
 curl -fsSL "$BASE_URL/co2-statusline.sh" -o "$INSTALL_DIR/co2-statusline.sh"
+curl -fsSL "$BASE_URL/co2-usage.sh"      -o "$INSTALL_DIR/co2-usage.sh"
 curl -fsSL "$BASE_URL/co2-factors.env"   -o "$INSTALL_DIR/co2-factors.env"
-chmod +x "$INSTALL_DIR/co2-hook.sh" "$INSTALL_DIR/co2-statusline.sh"
+chmod +x "$INSTALL_DIR/co2-statusline.sh" "$INSTALL_DIR/co2-usage.sh"
+
+# Retire the pre-v2 estimation hook and its logs, if present.
+rm -f "$INSTALL_DIR/co2-hook.sh"
+rm -rf "$INSTALL_DIR/logs"
 echo -e "  ${GREEN}✓${NC} Scripts installed in $INSTALL_DIR"
 
 # Backup settings.json
@@ -94,17 +100,15 @@ HOOK_CMD="bash ~/.claude/co2/co2-hook.sh"
 STATUS_CMD="bash ~/.claude/co2/co2-statusline.sh"
 
 jq --arg hook "$HOOK_CMD" --arg status "$STATUS_CMD" '
-  # Ensure hooks.PostToolUse exists as array
-  .hooks //= {} |
-  .hooks.PostToolUse //= [] |
+  # Drop the pre-v2 estimation hook if an older install left it behind.
+  # Accounting now reads real token usage from the session transcript, so no
+  # hook is needed.
+  (if (.hooks.PostToolUse | type) == "array"
+   then .hooks.PostToolUse |= [.[] | select(.command != $hook)]
+   else . end) |
+  (if (.hooks.PostToolUse | length) == 0 then del(.hooks.PostToolUse) else . end) |
+  (if (.hooks | type) == "object" and (.hooks | length) == 0 then del(.hooks) else . end) |
 
-  # Remove any existing co2-hook entry (idempotent)
-  .hooks.PostToolUse |= [.[] | select(.command != $hook)] |
-
-  # Add co2-hook
-  .hooks.PostToolUse += [{"type": "command", "command": $hook, "async": true}] |
-
-  # Set statusLine
   .statusLine = {"type": "command", "command": $status}
 ' "$SETTINGS" > "$TMP" && mv "$TMP" "$SETTINGS"
 
@@ -115,14 +119,18 @@ echo ""
 echo -e "${GREEN}${BOLD}  ✅ Installed!${NC}"
 echo ""
 echo -e "  Open Claude Code and you'll see in your status bar:"
-echo -e "  ${CYAN}📁 myproject (main) 💨12gEq 💧40mL ⚡0.10Wh (🪫45gEq)${NC}"
+echo -e "  ${CYAN}📁 myproject (main) 💨193gEq 💧1.7L ⚡502Wh (🪫241gEq \$0.42)${NC}"
 echo ""
 echo -e "  ${BOLD}What it tracks:${NC}"
-echo -e "    💨 CO2 equivalent (grams)    — Luccioni et al. 2023"
-echo -e "    💧 Water consumption (mL)     — Li et al. 2023"
-echo -e "    ⚡ Energy use (Wh)            — Patterson et al. 2022"
-echo -e "    🪫 Daily cumulative CO2"
+echo -e "    💨 CO2 equivalent (grams)"
+echo -e "    💧 Cooling water (mL)"
+echo -e "    ⚡ Energy use (Wh)"
+echo -e "    🪫 Daily cumulative CO2, and session cost in USD"
 echo ""
-echo -e "  Logs: ${CYAN}~/.claude/co2/logs/${NC}"
+echo -e "  Counted from the token usage the Claude API itself reports for each"
+echo -e "  request, read out of the session transcript. No estimation."
+echo ""
+echo -e "  Tune the factors for your grid: ${CYAN}~/.claude/co2/co2-factors.env${NC}"
+echo -e "  State: ${CYAN}~/.claude/co2/sessions/${NC}"
 echo -e "  Uninstall: ${CYAN}curl -fsSL $BASE_URL/install.sh | bash -s -- --uninstall${NC}"
 echo ""

@@ -1,66 +1,74 @@
 #!/usr/bin/env bash
 # Status line: repo/branch + environmental impact (CO2, water, energy)
-# Input on stdin: JSON with workspace, context_window, session_id
+#
+# Reads real per-request token usage from the session transcript (see
+# co2-usage.sh), never from context_window — that field is a snapshot of the
+# LAST API response, not the session total, so with prompt caching it
+# understates actual consumption by an order of magnitude on long sessions.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=co2-factors.env
 source "$SCRIPT_DIR/co2-factors.env"
 
 INPUT=$(cat)
 
-DIR=$(echo "$INPUT" | jq -r '.workspace.current_dir')
+DIR=$(echo "$INPUT" | jq -r '.workspace.current_dir // "."')
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // "unknown"')
+TRANSCRIPT=$(echo "$INPUT" | jq -r '.transcript_path // ""')
+# Claude Code computes this client-side at list price. On a seat-based plan
+# (Team, Pro, Max) it is NOT what anyone is billed — the marginal cost of a
+# request there is zero. Read it as "what this session would have cost on
+# pay-as-you-go", which is the honest comparison, not an invoice line.
+COST_USD=$(echo "$INPUT" | jq -r '.cost.total_cost_usd // 0')
 BRANCH=$(cd "$DIR" 2>/dev/null && git -c core.useBuiltinFSMonitor=false rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 
-# Real tokens from current session
-TOTAL_INPUT=$(echo "$INPUT" | jq -r '.context_window.total_input_tokens // 0')
-TOTAL_OUTPUT=$(echo "$INPUT" | jq -r '.context_window.total_output_tokens // 0')
-TK=$(( TOTAL_INPUT + TOTAL_OUTPUT ))
+# ─── Accumulate this session's real usage ───────────────────────────────────
+STATE=$("$SCRIPT_DIR/co2-usage.sh" "$TRANSCRIPT" "$SESSION_ID" 2>/dev/null || echo '{}')
 
-# Session impact
-S_CO2=$(awk "BEGIN {printf \"%.0f\", $TK/1000*$CO2_PER_1K_TOKENS}")
-S_WH=$(awk  "BEGIN {printf \"%.2f\", $TK/1000*$WH_PER_1K_TOKENS}")
-S_ML=$(awk  "BEGIN {printf \"%.0f\", $TK/1000*$ML_PER_1K_TOKENS}")
-
-# Daily total (other sessions) from JSONL log
 TODAY=$(date +%Y-%m-%d)
-LOG_FILE="$HOME/.claude/co2/logs/co2-daily-${TODAY}.jsonl"
-O_CO2=0; O_WH=0; O_ML=0
+S_TEQ=$(echo "$STATE" | jq -r --arg d "$TODAY" '(.days[$d] // 0) | floor')
 
-if [[ -f "$LOG_FILE" ]]; then
-  OTHER=$(grep -v "\"session\":\"${SESSION_ID}\"" "$LOG_FILE" 2>/dev/null || true)
-  if [[ -n "$OTHER" ]]; then
-    O_CO2=$(echo "$OTHER" | jq -s '[.[].gco2e // 0] | add // 0')
-    O_WH=$(echo "$OTHER"  | jq -s '[.[].wh // 0] | add // 0')
-    O_ML=$(echo "$OTHER"  | jq -s '[.[].ml // 0] | add // 0')
-  fi
-fi
+# ─── Daily total across every session ───────────────────────────────────────
+# Each session owns exactly one state file, so summing them cannot double count
+# the way the old append-only JSONL log did.
+STATE_DIR="$HOME/.claude/co2/sessions"
+D_TEQ=$(jq -s -r --arg d "$TODAY" '[.[] | .days[$d] // 0] | add // 0 | floor' \
+  "$STATE_DIR"/*.json 2>/dev/null || echo "$S_TEQ")
 
-D_CO2=$(awk "BEGIN {printf \"%.0f\", $S_CO2 + $O_CO2}")
+# Housekeeping: drop state files untouched for a week.
+find "$STATE_DIR" -name '*.json' -type f -mtime +7 -delete 2>/dev/null || true
 
-# Formatting
-fmt_co2() {
-  if [[ "$1" -eq 0 ]]; then echo "0gEq"
-  elif [[ "$1" -lt 1 ]]; then echo "<1gEq"
-  else echo "${1}gEq"
-  fi
-}
+# ─── TEQ → energy → carbon, water ───────────────────────────────────────────
+read -r S_WH S_CO2 S_ML D_CO2 <<<"$(awk -v steq="$S_TEQ" -v dteq="$D_TEQ" \
+  -v wh="$WH_PER_1K_TEQ" -v gco2="$GRID_GCO2_PER_KWH" -v wue="$WUE_L_PER_KWH" '
+  BEGIN {
+    swh = steq / 1000 * wh
+    dwh = dteq / 1000 * wh
+    printf "%.4f %.2f %.1f %.2f", swh, swh / 1000 * gco2, swh * wue, dwh / 1000 * gco2
+  }')"
 
-fmt_wh() {
-  awk "BEGIN {v=$1; if(v<0.01) printf \"<0.01Wh\"; else if(v<1) printf \"%.2fWh\",v; else printf \"%.1fWh\",v}"
-}
+# ─── Formatting ─────────────────────────────────────────────────────────────
+fmt_co2() { awk -v v="$1" 'BEGIN {
+  if (v < 0.05)   printf "<0.1gEq"
+  else if (v < 10) printf "%.1fgEq", v
+  else             printf "%dgEq", v + 0.5 }'; }
 
-fmt_ml() {
-  if [[ "$1" -eq 0 ]]; then echo "0mL"
-  elif [[ "$1" -lt 1000 ]]; then echo "${1}mL"
-  else awk "BEGIN {printf \"%.1fL\", $1/1000}"
-  fi
-}
+fmt_wh() { awk -v v="$1" 'BEGIN {
+  if (v < 0.01)   printf "<0.01Wh"
+  else if (v < 1) printf "%.2fWh", v
+  else if (v < 100) printf "%.1fWh", v
+  else            printf "%dWh", v + 0.5 }'; }
 
-SC=$(fmt_co2 "$S_CO2")
-SW=$(fmt_wh "$S_WH")
-SM=$(fmt_ml "$S_ML")
-DC=$(fmt_co2 "$D_CO2")
+fmt_ml() { awk -v v="$1" 'BEGIN {
+  if (v < 1)         printf "<1mL"
+  else if (v < 1000) printf "%dmL", v + 0.5
+  else               printf "%.1fL", v / 1000 }'; }
+
+fmt_usd() { awk -v v="$1" 'BEGIN { if (v > 0) printf " $%.2f", v }'; }
 
 REPO=$(basename "$DIR")
-echo "📁 ${REPO}${BRANCH:+ ($BRANCH)} 💨${SC} 💧${SM} ⚡${SW} (🪫${DC})"
+printf '📁 %s%s 💨%s 💧%s ⚡%s (🪫%s%s)\n' \
+  "$REPO" "${BRANCH:+ ($BRANCH)}" \
+  "$(fmt_co2 "$S_CO2")" "$(fmt_ml "$S_ML")" "$(fmt_wh "$S_WH")" \
+  "$(fmt_co2 "$D_CO2")" "$(fmt_usd "$COST_USD")"
